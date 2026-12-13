@@ -11,7 +11,8 @@
  *
  * @module dsh-neuralwatt-provider/discovery
  */
-import { LlmError, attributionHeaders, normalizeApiKey } from '@deepseek-ai/dsh-llm'
+import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import { LlmError, attributionHeaders } from '@deepseek-ai/dsh-llm'
 import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
 import type { Catalog } from './catalog.js'
 import { ROUTE } from './routes.js'

@@ -1,6 +1,6 @@
 {
   "name": "dsh-neuralwatt-provider",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Neuralwatt provider for DeepSeek Harness: Kimi, GLM, Qwen, DeepSeek and MiniMax models with durable energy and cost telemetry",
   "type": "module",
   "main": "lib/index.js",
@@ -23,7 +23,7 @@
     "provider"
   ],
   "engines": {
-    "dsh": ">=0.2.0 <0.3.0"
+    "dsh": ">=0.3.0-rc.1 <0.4.0"
   },
   "dsh": {
     "bundle": {
@@ -43,27 +43,29 @@
     "precheck": "npm run build"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-credentials": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-launch-environment": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-timeout": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.5 <0.3.0",
-    "@deepseek-ai/schemastery": "~3.19.0"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-timeout": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.4.0",
+    "@deepseek-ai/schemastery": "~3.20.0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-attachment": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-launch-environment": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "3.19.0",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.0",
+    "@deepseek-ai/dsh-agent": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-credentials": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-timeout": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "3.20.0",
     "@types/node": "^24.19.2",
     "esbuild": "0.28.2",
-    "typescript": "5.9.3",
-    "@deepseek-ai/dsh-timeout": "0.2.2-rc.5",
-    "@deepseek-ai/cordis-plugin-loader": "1.1.0"
+    "typescript": "5.9.3"
   },
   "exports": {
     ".": "./lib/index.js",

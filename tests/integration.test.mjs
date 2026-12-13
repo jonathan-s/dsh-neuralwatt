@@ -24,11 +24,12 @@ function settle() {
  */
 async function mount(options, overrides = {}) {
   const ctx = new Context()
+  const agents = []
   const state = {
     registered: undefined,
     directory: undefined,
     discovery: undefined,
-    tool: undefined,
+    toolRegistry: undefined,
     quotaRoute: undefined,
     replaceCalls: 0,
     directoryReplaces: 0,
@@ -55,9 +56,15 @@ async function mount(options, overrides = {}) {
     },
     ...overrides.llm,
   })
+  ctx.provide('agents', {
+    list: () => agents,
+    get: id => agents.find(agent => agent.id === id),
+    ...overrides.agents,
+  })
   ctx.provide('tools', {
-    register(definition, registrationOptions) {
-      state.tool = { definition, registrationOptions }
+    include(registry) {
+      state.toolRegistry = registry
+      return () => {}
     },
     ...overrides.tools,
   })
@@ -87,7 +94,20 @@ async function mount(options, overrides = {}) {
   })
   apply(ctx, options)
   await settle()
-  return { ctx, state }
+  return { ctx, state, agents }
+}
+
+/**
+ * Publish one Agent on a provider route and report its synthetic id.
+ * @param ctx - context whose agent registry the Agent joins.
+ * @param agents - the registry's agent list, mutated in place.
+ * @param id - session id the Agent answers to.
+ * @param provider - current route provider.
+ */
+function addAgent(ctx, agents, id, provider) {
+  const agent = { id, model: { current: () => ({ provider, model: 'deepseek-v4.1-flash' }) } }
+  agents.push(agent)
+  return agent
 }
 
 /** One SSE data frame. */
@@ -113,9 +133,22 @@ test('plugin registers the route, directory entry, discovery, projection, quota 
   assert.equal(state.discovery.settingsNs, 'llm-neuralwatt')
   assert.equal(state.projectionDefinition.key, 'neuralwattUsage')
   assert.equal(state.quotaRoute.path, '/api/neuralwatt.quota')
-  assert.equal(state.tool.definition.name, 'neuralwatt_status')
-  assert.equal(state.tool.registrationOptions.when({ modelSelection: { provider: 'deepseek' } }), false)
-  assert.equal(state.tool.registrationOptions.when({ modelSelection: { provider: 'neuralwatt' } }), true)
+  assert.equal(state.toolRegistry.get('neuralwatt_status').name, 'neuralwatt_status')
+  assert.equal(state.toolRegistry.get('neuralwatt_status', { provider: 'deepseek' }), undefined)
+})
+
+test('the status tool reaches only Agents whose current route is Neuralwatt', async () => {
+  const { ctx, state, agents } = await mount({ baseURL: 'http://127.0.0.1:1/v1' })
+  const session = { id: 'session-1' }
+  const agent = addAgent(ctx, agents, 'session-1', 'deepseek')
+  ctx.emit('session/event', session, { type: 'model/selection', selection: { provider: 'deepseek' } })
+  assert.equal(state.toolRegistry.get('neuralwatt_status', agent), undefined)
+  agent.model.current = () => ({ provider: 'neuralwatt', model: 'deepseek-v4.1-flash' })
+  ctx.emit('session/event', session, { type: 'model/selection', selection: { provider: 'neuralwatt' } })
+  assert.equal(state.toolRegistry.get('neuralwatt_status', agent).name, 'neuralwatt_status')
+  agent.model.current = () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' })
+  ctx.emit('session/event', session, { type: 'request/header', header: {} })
+  assert.equal(state.toolRegistry.get('neuralwatt_status', agent), undefined)
 })
 
 test('discovery answers a configured Neuralwatt route from the shipped catalog', async () => {
@@ -305,7 +338,7 @@ test('status tool reports session totals and survives an unreachable quota endpo
     lastQueueSeconds: 4,
     lastModel: 'deepseek-v4.1-flash',
   })
-  const value = await state.tool.definition.execute({}, {
+  const value = await state.toolRegistry.get('neuralwatt_status').execute({}, {
     agent: { session: 'session-1' },
     signal: new AbortController().signal,
   })

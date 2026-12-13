@@ -15,11 +15,11 @@ import type { ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-at
 /** Total-pixel budget for one request image; 2048 by 2048 at a square aspect. */
 export const REQUEST_IMAGE_MAX_PIXELS = 2_048 * 2_048
 
-/** Encoded-byte target for one request image before base64 expansion. */
+/** Encoded-byte budget for one request image before base64 expansion. */
 export const REQUEST_IMAGE_MAX_BYTES = 1_048_576
 
 /**
- * Resolve the dimensions and byte target sent for one retained image.
+ * Resolve the dimensions and byte limits sent for one retained image.
  * @param image - normalized image reference owned by the attachment service.
  * @returns the same aspect ratio, downscaled only when it exceeds the budget.
  */
@@ -28,12 +28,15 @@ export function resolveRequestImageTarget(image: ImageAttachmentRef): ImageReque
   const height = Number.isFinite(image.height) && image.height > 0 ? image.height : 1
   const bytes = Number.isFinite(image.bytes) && image.bytes > 0 ? image.bytes : REQUEST_IMAGE_MAX_BYTES
   const pixels = width * height
-  const maxBytes = Math.min(bytes, REQUEST_IMAGE_MAX_BYTES)
-  if (pixels <= REQUEST_IMAGE_MAX_PIXELS) return { width, height, maxBytes }
+  // One budget serves both limits: the endpoint publishes no separate soft
+  // target, so every reduction step aims at the same ceiling.
+  const budget = Math.min(bytes, REQUEST_IMAGE_MAX_BYTES)
+  const limits = { maxImageBytes: budget, imageTargetBytes: budget }
+  if (pixels <= REQUEST_IMAGE_MAX_PIXELS) return { width, height, ...limits }
   const scale = Math.sqrt(REQUEST_IMAGE_MAX_PIXELS / pixels)
   return {
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale)),
-    maxBytes,
+    ...limits,
   }
 }

@@ -38,6 +38,7 @@ import { fetchQuota, quotaReport } from './quota.js'
 import { QUOTA_PATH, ROUTE, SETTINGS_NAMESPACE_FALLBACK } from './routes.js'
 import { resolveRequestImageTarget } from './images.js'
 import { parseModelListing } from './discovery.js'
+import { offerWhenRouted } from './tools.js'
 import { quotaReport as renderQuotaReport } from './quota.js'
 import { readTelemetry, replayEnvelope } from './replay.js'
 import {
@@ -197,8 +198,8 @@ export function apply(ctx: Context, config: Config): void {
 
   // The model-facing status tool exists only for a step that routes to this
   // provider, so an unrelated session is not offered a Neuralwatt tool.
-  ctx.inject(['tools'], (child) => {
-    child.tools.register(defineTool({
+  ctx.inject(['tools', 'agents'], (child) => {
+    offerWhenRouted(child, defineTool({
       name: 'neuralwatt_status',
       description:
         'Report Neuralwatt usage for this session (requests, tokens, energy, carbon footprint, billed cost, last flex '
@@ -249,7 +250,7 @@ export function apply(ctx: Context, config: Config): void {
         }
         return { report: lines.join('\n') }
       },
-    }), { when: ({ modelSelection }) => modelSelection.provider === ROUTE })
+    }), ROUTE)
   })
 }
 

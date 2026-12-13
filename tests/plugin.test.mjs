@@ -299,9 +299,9 @@ test('resolveOptions validates and detaches settings', () => {
 
 test('request images are downscaled to the declared projection', () => {
   const large = resolveRequestImageTarget({ attachmentId: 'a', mediaType: 'image/png', bytes: 8_000_000, width: 4096, height: 4096 })
-  assert.deepEqual(large, { width: 2048, height: 2048, maxBytes: 1_048_576 })
+  assert.deepEqual(large, { width: 2048, height: 2048, maxImageBytes: 1_048_576, imageTargetBytes: 1_048_576 })
   const small = resolveRequestImageTarget({ attachmentId: 'a', mediaType: 'image/png', bytes: 900, width: 64, height: 32 })
-  assert.deepEqual(small, { width: 64, height: 32, maxBytes: 900 })
+  assert.deepEqual(small, { width: 64, height: 32, maxImageBytes: 900, imageTargetBytes: 900 })
 })
 
 test('projection folds durable telemetry and token usage per session', () => {
