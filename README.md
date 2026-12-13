@@ -18,6 +18,8 @@ Install the plugin through plugins > Add plugin. Using the url of this repo.
 
 Requires DeepSeek Harness `0.3.x` (`>=0.3.0-rc.1 <0.4.0`). Installing from GitHub builds the bundle on the host, so approve the plugin's build scripts when dsh asks.
 
+After it's installed you need to restart the application.
+
 ## Authenticate
 
 Get a key from [Neuralwatt](https://portal.neuralwatt.com/auth/register?ref=NW-JONATHAN-HBAF), using that link to sign-up gives you some credits later on. The simplest path is setting it up in **Settings → Models → Neuralwatt**.
