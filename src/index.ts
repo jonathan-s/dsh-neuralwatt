@@ -23,6 +23,7 @@ import { Catalog } from './catalog.js'
 import { resolveApiKey } from './credentials.js'
 import { discoverModels } from './discovery.js'
 import { formatCarbon, formatEnergy } from './energy.js'
+import { ModelCache, modelCacheFile } from './model-cache.js'
 import {
   BASE_URL_ENV,
   DEFAULT_API_KEY_ENV,
@@ -38,6 +39,7 @@ import { fetchQuota, quotaReport } from './quota.js'
 import { QUOTA_PATH, ROUTE, SETTINGS_NAMESPACE_FALLBACK } from './routes.js'
 import { resolveRequestImageTarget } from './images.js'
 import { parseModelListing } from './discovery.js'
+import { parseListingModels } from './listing.js'
 import { offerWhenRouted } from './tools.js'
 import { quotaReport as renderQuotaReport } from './quota.js'
 import { readTelemetry, replayEnvelope } from './replay.js'
@@ -107,9 +109,40 @@ export function apply(ctx: Context, config: Config): void {
   const settingsNs = settingsNamespaceOf(ctx)
   const options = (): ResolvedOptions => resolveOptions(config, launchEnvironmentOf(ctx))
   const catalog = new Catalog()
+  // The cache restores the last fetched list synchronously, so the first
+  // selector read after launch already sees it; the mount refresh below lands
+  // through `llm/models-updated` when the endpoint answers.
+  const models = new ModelCache({
+    catalog,
+    shipped: catalog.entries(),
+    baseURL: () => options().baseURL,
+    enabled: () => options().refreshModels,
+    apiKey: async () => {
+      try {
+        return await resolveApiKey(ctx, options().apiKeyEnv)
+      } catch (_unconfigured) {
+        return undefined
+      }
+    },
+    cacheFile: modelCacheFile(launchEnvironmentOf(ctx)),
+    onUpdated: () => {
+      try {
+        ctx.emit('llm/models-updated', ROUTE)
+      } catch (error) {
+        ctx.logger.warn('llm-neuralwatt: model catalog update could not be announced')
+        ctx.logger.warn(error)
+      }
+    },
+    logger: {
+      debug: message => ctx.logger.debug(message),
+      warn: message => ctx.logger.warn(message),
+    },
+  })
+  ctx.effect(() => () => models.dispose(), 'llm-neuralwatt: model cache')
   const adapter = new NeuralwattAdapter({
     options,
     catalog,
+    refreshModels: () => models.warm(),
     resolveApiKey: () => resolveApiKey(ctx, options().apiKeyEnv),
     attachments: () => ctx.get('attachments') as AttachmentStore | undefined,
     logger: {
@@ -118,6 +151,7 @@ export function apply(ctx: Context, config: Config): void {
     },
   })
   const registration = ctx.llm.registerAdapter([ROUTE], adapter)
+  void models.refresh()
   ctx.logger.debug(`llm-neuralwatt: mounted ${catalog.list(ROUTE).length} models at ${options().baseURL}`)
 
   // The configuration surface's directory entry: the route is discoverable, its
@@ -126,7 +160,12 @@ export function apply(ctx: Context, config: Config): void {
   const directory = ctx.llm.registerConfigurableProviders([directoryEntry(options(), settingsNs)]) as DirectoryRegistry
   ctx.llm.registerModelDiscovery(
     settingsNs,
-    (request, signal) => discoverModels(signal === undefined ? request : { ...request, signal }, catalog),
+    async (request, signal) => {
+      // The explicit "fetch available models" action waits for a real read, so
+      // its picker sees the endpoint's answer; a failed read still serves the cache.
+      if (request.provider === ROUTE) await models.refresh()
+      return discoverModels(signal === undefined ? request : { ...request, signal }, catalog)
+    },
   )
 
   // The registry captures the display name and retry policy at registration, so
@@ -261,7 +300,9 @@ export function apply(ctx: Context, config: Config): void {
  */
 export const __internals = {
   Catalog,
+  ModelCache,
   NeuralwattAdapter,
+  modelCacheFile,
   serialize,
   parseSse,
   BlockBuilder,
@@ -282,5 +323,6 @@ export const __internals = {
   replayEnvelope,
   resolveRequestImageTarget,
   parseModelListing,
+  parseListingModels,
   quotaReport: renderQuotaReport,
 } as const

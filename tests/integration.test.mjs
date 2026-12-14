@@ -1,8 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { apply } from '../lib/index.js'
+
+// Keep the model cache out of the developer's harness home; a mount that
+// refreshes models must write its test fixture somewhere disposable.
+process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'dsh-neuralwatt-test-'))
 
 /** Start a one-shot HTTP endpoint. */
 async function startServer(handler) {
@@ -15,6 +22,15 @@ async function startServer(handler) {
 /** Let injected child fibers settle. */
 function settle() {
   return new Promise(resolve => setTimeout(resolve, 30))
+}
+
+/** Wait for a condition the background refresh satisfies. */
+async function until(condition, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error('condition did not settle in time')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
 }
 
 /**
@@ -92,6 +108,10 @@ async function mount(options, overrides = {}) {
     },
     ...overrides.connection,
   })
+  // Background model fetches are off by default here; each network-touching
+  // test opts back in so a test server sees only the requests it stubs. The
+  // same options object stays live, so a mutation reaches the next read.
+  if (options.refreshModels === undefined) options.refreshModels = false
   apply(ctx, options)
   await settle()
   return { ctx, state, agents }
@@ -171,6 +191,63 @@ test('discovery interrogates an unknown endpoint at GET /models', async () => {
     const { state } = await mount({ baseURL: 'http://127.0.0.1:1/v1' })
     const models = await state.discovery.discover({ provider: 'other', baseURL: server.url, apiKey: 'drafted-key' })
     assert.deepEqual(models, [{ id: 'draft-model', name: 'draft-model', contextWindow: 8192 }])
+  } finally {
+    await server.close()
+  }
+})
+
+test('the route serves the cached catalog first and publishes the refreshed list', async () => {
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const server = await startServer(async (request, response) => {
+    request.resume()
+    if (request.url !== '/v1/models') {
+      response.writeHead(404)
+      response.end()
+      return
+    }
+    await gate
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({
+      object: 'list',
+      scope: 'customer',
+      data: [
+        {
+          id: 'fresh-model',
+          max_model_len: 65536,
+          architecture: { input_modalities: ['text', 'image'] },
+          metadata: {
+            display_name: 'Fresh Model',
+            limits: { max_context_length: 65536, max_output_tokens: 8192 },
+            reasoning: { supported_efforts: ['high', 'none'] },
+            capabilities: { reasoning_effort: true },
+            pricing: { input_per_million: 0.2, output_per_million: 0.8, cached_input_per_million: 0.02 },
+          },
+        },
+        { id: 'nw-decision', max_model_len: 32768, metadata: { capabilities: { task: 'decision' } } },
+      ],
+    }))
+  })
+  try {
+    const { ctx, state } = await mount({ baseURL: server.url, refreshModels: true })
+    // The background read is held at the gate, so this is the checked-in list.
+    const cached = await state.registered.adapter.listModels('neuralwatt')
+    assert.ok(cached.some(model => model.id === 'deepseek-v4.1-flash'))
+
+    const updates = []
+    ctx.on('llm/models-updated', provider => updates.push(provider))
+    release()
+    await until(() => updates.length > 0)
+    assert.deepEqual(updates, ['neuralwatt'])
+
+    const refreshed = await state.registered.adapter.listModels('neuralwatt')
+    assert.deepEqual(refreshed.map(model => model.id), ['fresh-model'])
+    const resolved = await state.registered.adapter.resolveModel('neuralwatt', 'fresh-model')
+    assert.equal(resolved.name, 'Fresh Model')
+    assert.equal(resolved.context.contextWindow, 65536)
+    assert.equal(resolved.defaultMaxTokens, 8192)
+    assert.deepEqual(resolved.inputModalities, ['text', 'image'])
+    assert.deepEqual(resolved.reasoning.efforts.map(effort => effort.id), ['off', 'high'])
   } finally {
     await server.close()
   }

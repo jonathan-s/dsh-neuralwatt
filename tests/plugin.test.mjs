@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { __internals } from '../lib/index.js'
 
 const {
   Catalog,
+  ModelCache,
   serialize,
   parseSse,
   BlockBuilder,
@@ -21,6 +25,7 @@ const {
   usageProjectionDefinition,
   resolveRequestImageTarget,
   parseModelListing,
+  parseListingModels,
   readTelemetry,
   replayEnvelope,
 } = __internals
@@ -34,6 +39,15 @@ function streamOf(...parts) {
       controller.close()
     },
   })
+}
+
+/** Wait for an asynchronous condition, such as a fire-and-forget cache write. */
+async function until(condition, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error('condition did not settle in time')
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
 }
 
 /** One durable assistant message from the neuralwatt route. */
@@ -290,6 +304,8 @@ test('resolveOptions validates and detaches settings', () => {
   assert.equal(resolved.displayName, 'Neuralwatt')
   assert.equal(resolved.apiKeyEnv, 'NEURALWATT_API_KEY')
   assert.equal(resolved.hostedTools, true)
+  assert.equal(resolved.refreshModels, true)
+  assert.equal(resolveOptions({ refreshModels: false }).refreshModels, false)
   assert.equal(resolved.retryPolicy.mode, 'normal')
   assert.match(registrationFacts(resolved), /"maxRetries":5/)
   assert.throws(() => resolveOptions({ baseURL: 'ftp://example.com' }), /INVALID_CONFIG|HTTP/)
@@ -402,4 +418,179 @@ test('model listing parsing accepts data arrays and models maps', () => {
   const mapped = parseModelListing({ models: { 'x/1': { display_name: 'X' }, scalar: 3 } })
   assert.deepEqual(mapped, [{ id: 'x/1', name: 'X' }])
   assert.throws(() => parseModelListing({ nope: [] }), /DISCOVERY_FAILED|model listing/)
+})
+
+test('a listing parses capacities, modalities, efforts, prices and chat eligibility', () => {
+  const models = parseListingModels({
+    object: 'list',
+    scope: 'customer',
+    data: [
+      {
+        id: 'fresh-model',
+        max_model_len: 65536,
+        architecture: { input_modalities: ['text', 'image', 'audio'] },
+        metadata: {
+          display_name: 'Fresh Model',
+          limits: { max_context_length: 65536, max_output_tokens: 8192 },
+          reasoning: { supported_efforts: ['max', 'high', 'none'] },
+          capabilities: { reasoning_effort: true },
+          pricing: { input_per_million: 0.2, output_per_million: 0.8, cached_input_per_million: 0.02, pricing_tbd: false },
+        },
+      },
+      { id: 'nw-decision', max_model_len: 32768, metadata: { capabilities: { task: 'decision' } } },
+      { id: 'tbd-priced', max_model_len: 8192, metadata: { pricing: { pricing_tbd: true } } },
+    ],
+  })
+  assert.deepEqual(models[0], {
+    id: 'fresh-model',
+    name: 'Fresh Model',
+    contextWindow: 65536,
+    maxTokens: 8192,
+    input: ['text', 'image'],
+    efforts: [
+      { id: 'off', wire: 'none' },
+      { id: 'high', wire: 'high' },
+      { id: 'max', wire: 'max' },
+    ],
+    compat: { supportsReasoningEffort: true },
+    cost: { input: 0.2, output: 0.8, cacheRead: 0.02, cacheWrite: 0 },
+    chat: true,
+  })
+  assert.equal(models[1].chat, false)
+  assert.equal(models[2].cost, undefined, 'TBD prices are not advertised')
+})
+
+test('the model cache restores, refreshes, persists and announces its list', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'neuralwatt-cache-'))
+  const file = join(directory, 'models.json')
+  writeFileSync(file, JSON.stringify({
+    version: 1,
+    baseURL: 'https://api.example.com/v1',
+    fetchedAt: '2026-01-01T00:00:00.000Z',
+    models: [{ id: 'cached-model', name: 'Cached Model', contextWindow: 8192, maxTokens: 4096, input: ['text'] }],
+  }))
+  const catalog = new Catalog()
+  let updates = 0
+  let requested
+  const cache = new ModelCache({
+    catalog,
+    shipped: catalog.entries(),
+    baseURL: () => 'https://api.example.com/v1',
+    apiKey: async () => 'secret',
+    cacheFile: file,
+    fetchListing: async (request) => {
+      requested = request
+      return {
+        object: 'list',
+        scope: 'customer',
+        data: [
+          {
+            id: 'deepseek-v4.1-flash',
+            max_model_len: 1048560,
+            metadata: {
+              display_name: 'DeepSeek V4.1 Flash',
+              limits: { max_context_length: 1048560, max_output_tokens: 393216 },
+              reasoning: { supported_efforts: ['max', 'xhigh', 'high', 'low', 'none'] },
+              capabilities: { reasoning_effort: true },
+            },
+          },
+          {
+            id: 'brand-new',
+            max_model_len: 65536,
+            architecture: { input_modalities: ['text', 'image'] },
+            metadata: {
+              display_name: 'Brand New',
+              limits: { max_context_length: 65536, max_output_tokens: 8192 },
+              reasoning: null,
+            },
+          },
+        ],
+      }
+    },
+    onUpdated: () => { updates += 1 },
+  })
+
+  // The persisted list is what a selector sees before any network read.
+  assert.deepEqual(cache.entries().map(model => model.id), ['cached-model'])
+  assert.ok(catalog.list('neuralwatt').some(model => model.id === 'cached-model'))
+
+  assert.equal(await cache.refresh(), true)
+  assert.equal(requested.apiKey, 'secret')
+  assert.equal(updates, 1)
+  assert.deepEqual(cache.entries().map(model => model.id), ['brand-new', 'deepseek-v4.1-flash'])
+  // A shipped entry keeps the wire switches the listing does not disclose, and
+  // the listing's distinct levels replace the checked-in selector list.
+  const flash = catalog.resolve('neuralwatt', 'deepseek-v4.1-flash')
+  assert.equal(flash.context.contextWindow, 1048560)
+  assert.deepEqual(flash.reasoning.efforts.map(effort => effort.id), ['off', 'low', 'high', 'xhigh', 'max'])
+  const fresh = catalog.resolve('neuralwatt', 'brand-new')
+  assert.equal(fresh.defaultMaxTokens, 8192)
+  assert.deepEqual(fresh.inputModalities, ['text', 'image'])
+
+  await until(() => readFileSync(file, 'utf8').includes('brand-new'))
+  const reloaded = new Catalog()
+  const restored = new ModelCache({
+    catalog: reloaded,
+    shipped: reloaded.entries(),
+    baseURL: () => 'https://api.example.com/v1',
+    apiKey: async () => 'secret',
+    cacheFile: file,
+    fetchListing: async () => { throw new Error('offline') },
+  })
+  assert.deepEqual(restored.entries().map(model => model.id), ['brand-new', 'deepseek-v4.1-flash'])
+})
+
+test('a failed, public-scoped, or disabled refresh keeps the previous list', async () => {
+  const base = {
+    baseURL: () => 'https://api.example.com/v1',
+    apiKey: async () => 'secret',
+    cacheFile: undefined,
+  }
+  const publicScope = new Catalog()
+  const leaked = new ModelCache({
+    ...base,
+    catalog: publicScope,
+    shipped: publicScope.entries(),
+    fetchListing: async () => ({ scope: 'public', data: [{ id: 'looks-removed' }] }),
+  })
+  assert.equal(await leaked.refresh(), false)
+  assert.ok(leaked.entries().some(model => model.id === 'deepseek-v4.1-flash'))
+
+  const offlineCatalog = new Catalog()
+  const offline = new ModelCache({
+    ...base,
+    catalog: offlineCatalog,
+    shipped: offlineCatalog.entries(),
+    fetchListing: async () => { throw new Error('offline') },
+  })
+  assert.equal(await offline.refresh(), false)
+  assert.ok(offline.entries().some(model => model.id === 'kimi-k3.1-pro'))
+
+  const disabledCatalog = new Catalog()
+  const disabled = new ModelCache({
+    ...base,
+    catalog: disabledCatalog,
+    shipped: disabledCatalog.entries(),
+    enabled: () => false,
+    fetchListing: async () => { throw new Error('a disabled cache must not call the endpoint') },
+  })
+  assert.equal(await disabled.refresh(), false)
+  assert.deepEqual(disabled.entries(), disabledCatalog.entries())
+
+  // A cache written for another endpoint is not adopted.
+  const foreignFile = join(mkdtempSync(join(tmpdir(), 'neuralwatt-cache-')), 'models.json')
+  writeFileSync(foreignFile, JSON.stringify({
+    version: 1,
+    baseURL: 'https://other.example.com/v1',
+    models: [{ id: 'foreign-model', name: 'Foreign', contextWindow: 4096, maxTokens: 1024, input: ['text'] }],
+  }))
+  const foreignCatalog = new Catalog()
+  const foreign = new ModelCache({
+    ...base,
+    catalog: foreignCatalog,
+    shipped: foreignCatalog.entries(),
+    cacheFile: foreignFile,
+    fetchListing: async () => { throw new Error('offline') },
+  })
+  assert.ok(!foreign.entries().some(model => model.id === 'foreign-model'))
 })

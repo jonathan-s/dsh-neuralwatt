@@ -1,7 +1,9 @@
 /**
  * Neuralwatt model catalog: the checked-in projection of the upstream
- * pi-neuralwatt-provider catalogs plus the DSH-facing lookups an adapter owes
- * the LLM service (`listModels`, `resolveModel`, and catalog-backed discovery).
+ * pi-neuralwatt-provider catalogs, replaced by the cached `GET /models` list
+ * once one is available (see `model-cache`), plus the DSH-facing lookups an
+ * adapter owes the LLM service (`listModels`, `resolveModel`, and
+ * catalog-backed discovery).
  *
  * @module dsh-neuralwatt-provider/catalog
  */
@@ -116,14 +118,31 @@ function descriptionOf(model: CatalogModel): string {
   return parts.join(' · ')
 }
 
-/** Read-only catalog with the lookups one route's adapter needs. */
+/** Advertised model catalog with the lookups one route's adapter needs. */
 export class Catalog {
-  private readonly byId: Map<string, CatalogModel>
+  private byId: Map<string, CatalogModel>
 
   /**
    * @param models - generated model list; later entries with a duplicate id replace earlier ones.
    */
   constructor(models: readonly CatalogModel[] = NEURALWATT_MODELS) {
+    this.byId = new Map(models.map(model => [model.id, model]))
+  }
+
+  /** Every catalog entry as currently known, in display order. */
+  entries(): readonly CatalogModel[] {
+    return [...this.byId.values()]
+  }
+
+  /**
+   * Swap the advertised entries for a refreshed list.
+   *
+   * Selector metadata and request serialization both read through this map, so
+   * one replacement reaches every consumer; an empty list is refused by the
+   * caller rather than emptying the route.
+   * @param models - the new entries; a duplicate id keeps the later one.
+   */
+  replace(models: readonly CatalogModel[]): void {
     this.byId = new Map(models.map(model => [model.id, model]))
   }
 

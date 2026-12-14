@@ -48,6 +48,8 @@ export interface Config {
   hostedTools: Volatile<boolean>
   /** Log per-request energy, billed cost, and flex queue telemetry at debug level. */
   logEnergy: Volatile<boolean>
+  /** Fetch and cache the provider's model list; false never contacts the models endpoint. */
+  refreshModels: Volatile<boolean>
   /** Maximum provider idle time while one stream read is outstanding. */
   idleTimeoutMs: Volatile<number>
   /** Overall request deadline in milliseconds. */
@@ -63,6 +65,7 @@ export type Options = {
   displayName?: string
   hostedTools?: boolean
   logEnergy?: boolean
+  refreshModels?: boolean
   idleTimeoutMs?: number
   requestTimeoutMs?: number
   retryPolicy?: RetryPolicyConfig
@@ -85,6 +88,7 @@ export interface ResolvedOptions {
   displayName: string
   hostedTools: boolean
   logEnergy: boolean
+  refreshModels: boolean
   idleTimeoutMs: number
   requestTimeoutMs: number
   retryPolicy: ResolvedRetryPolicy
@@ -102,6 +106,8 @@ export const Config = z.object({
     .description('Leave Neuralwatt hosted tools available; false sends X-NW-Tools-Opt-Out.'),
   logEnergy: z.boolean().default(false).volatile()
     .description('Log per-request energy, billed cost, and flex queue telemetry at debug level.'),
+  refreshModels: z.boolean().default(true).volatile()
+    .description('Fetch and cache the provider\'s model list on launch and when a model list is read; false keeps the last cached list without contacting the endpoint.'),
   idleTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_IDLE_TIMEOUT_MS).volatile()
     .description('Maximum provider idle time in milliseconds while one stream read is outstanding.'),
   requestTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_REQUEST_TIMEOUT_MS).volatile()
@@ -182,6 +188,7 @@ export function resolveOptions(
     displayName,
     hostedTools: take(raw.hostedTools as boolean | undefined) ?? true,
     logEnergy: take(raw.logEnergy as boolean | undefined) ?? false,
+    refreshModels: take(raw.refreshModels as boolean | undefined) ?? true,
     idleTimeoutMs: resolveTimeout('idleTimeoutMs', take(raw.idleTimeoutMs as number | undefined), DEFAULT_IDLE_TIMEOUT_MS),
     requestTimeoutMs: resolveTimeout('requestTimeoutMs', take(raw.requestTimeoutMs as number | undefined), DEFAULT_REQUEST_TIMEOUT_MS),
     retryPolicy,

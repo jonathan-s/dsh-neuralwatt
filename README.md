@@ -46,7 +46,7 @@ npm run build      # esbuild → lib/index.js
 npm run check      # tsc --noEmit + node --test
 ```
 
-Tests run offline against the built bundle: catalog and selector metadata, message serialization, SSE framing, chunk assembly, usage mapping, failure classification with retry facts, energy capture, image projection, the session projection fold, replay-envelope round trips, model-listing parsing, and full adapter round trips against a local fake endpoint (text, reasoning, tool call, usage, energy, HTTP failure, empty response, content refusal, quota route, discovery, and a volatile update).
+Tests run offline against the built bundle, covering the catalog, wire format, telemetry, model discovery and caching, and full adapter round trips against a local fake endpoint.
 
 ```bash
 npm install && npm run build
@@ -59,7 +59,6 @@ npm run build
 
 - **Models page editing.** The route appears in the configurable-provider directory with its own card extension, which carries the API-key field and the account quota. The shipped Models editor has hand-written forms only for the first-party families, so the remaining Neuralwatt fields are edited in the profile patch (or the Settings/Config surface) rather than in that form.
 - **Classifiers.** Upstream exposes Clef Flash and mammoth-1 through pi's classifier registry. DSH has no equivalent seam here, so they are filtered out rather than shown as chat models that would fail.
-- **Model discovery is on demand.** The catalog is checked in; the Models page's "fetch available models" action asks `GET /models` (or the shipped catalog for this route), but nothing refreshes the list in the background.
 - **Image token pricing.** Neuralwatt publishes no visual-token formula, so the adapter declares the request-image projection it sends and lets the harness's neutral estimate price image input. It does not declare a provider price.
 - **Carbon history.** Carbon is captured from each response's `: energy` frame and stored with that message. Responses recorded before this build carry no carbon, so a session spanning the upgrade reports carbon only for later turns and shows "not reported" until one arrives; a measured zero is still reported as zero.
 - **Timeouts are two bounds.** `requestTimeoutMs` is an overall deadline, and `idleTimeoutMs` fails a stream that stops making progress; a very long flex queue wait counts against the overall deadline.

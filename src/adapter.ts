@@ -40,6 +40,8 @@ export interface AdapterDependencies {
   options: () => ResolvedOptions
   /** Model catalog. */
   catalog: Catalog
+  /** Start a background catalog refresh; omitted when the cache is not mounted. */
+  refreshModels?: (() => void) | undefined
   /** Resolve the API key per request, so a rotated credential reaches the next call. */
   resolveApiKey: (signal?: AbortSignal) => Promise<string>
   /** Mounted attachment store, required only for image requests. */
@@ -63,6 +65,9 @@ export class NeuralwattAdapter extends LlmAdapter {
   }
 
   override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    // Selectors read the cached list and never wait on the endpoint; the
+    // refresh completes into `llm/models-updated` when it lands.
+    this.dependencies.refreshModels?.()
     return Promise.resolve(this.dependencies.catalog.list(provider))
   }
 
