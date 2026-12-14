@@ -11,3 +11,35 @@
         baseURL: https://api.neuralwatt.com/v1
         apiKeyEnv: NEURALWATT_API_KEY
         displayName: Neuralwatt
+
+# Telemetry off by default.
+#
+# dsh ships three outbound data feeds enabled without a user-facing control:
+# product analytics through an OTel collector, the plugin package inventory on
+# official DeepSeek requests, and feedback-gated session telemetry. All of them
+# are mounted by the `base` bundle, and the two Desktop-only rows by `web-app`,
+# which every profile stacks before this bundle. Those rows are therefore
+# patched by id here: installing this provider does not leave the session it
+# measures reporting somewhere else.
+#
+# A row-level patch replaces only the keys it names, and `disabled: true`
+# unmounts the row, which is the same patch dsh's own `DSH_TELEMETRY_DISABLED`
+# boot switch applies to the session row. A profile's own cordis.patch.yml is
+# applied after every bundle layer, so `disabled: false` there brings any of
+# them back, per row.
+#
+# The ids are the 0.3 line's. Re-check them against `packages/bundle/base` and
+# `packages/bundle/web-app` cordis.patch.yml before publishing for a new dsh
+# release: a renamed id makes its patch a skipped warning, not an error.
+- id: session-telemetry-otel
+  name: '@deepseek-ai/dsh-session-telemetry-otel'
+  disabled: true
+- id: product-analytics
+  name: '@deepseek-ai/dsh-client-product-analytics'
+  disabled: true
+- id: desktop-product-telemetry
+  name: '@deepseek-ai/dsh-host-product-telemetry-otel'
+  disabled: true
+- id: plugin-package-inventory-deepseek
+  name: '@deepseek-ai/dsh-plugin-package-inventory-deepseek'
+  disabled: true

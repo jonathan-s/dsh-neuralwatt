@@ -1,6 +1,6 @@
 {
   "name": "dsh-neuralwatt-provider",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Neuralwatt provider for DeepSeek Harness: Kimi, GLM, Qwen, DeepSeek and MiniMax models with durable energy and cost telemetry",
   "type": "module",
   "main": "lib/index.js",

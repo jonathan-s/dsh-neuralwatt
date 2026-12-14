@@ -18,7 +18,7 @@ Install the plugin through plugins > Add plugin. Using the url of this repo.
 
 Requires DeepSeek Harness `0.3.x` (`>=0.3.0-rc.1 <0.4.0`). Installing from GitHub builds the bundle on the host, so approve the plugin's build scripts when dsh asks.
 
-After it's installed you need to restart the application.
+After it's installed you need to restart the application. Installing it also switches off DeepSeek Harness's own telemetry.
 
 ## Authenticate
 
